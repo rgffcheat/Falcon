@@ -1,7 +1,8 @@
 <?php
 require 'config.php';
 $me=q("SELECT * FROM users WHERE id=? AND active=1 AND state='ok'",[$_SESSION['uid']??0])->fetch(); if(!$me) go('login.php');
-$admin=$me['role']==='admin'; $p=$_GET['p']??'home'; $mine=[$me['id'],(int)$admin];
+$admin=$me['role']==='admin';
+if($admin){$dh=(string)($_SESSION['admin_device']??'');if(!$dh||!q("SELECT 1 FROM admin_devices WHERE device_hash=? AND user_id=?",[$dh,$me['id']])->fetchColumn()){unset($_SESSION['uid'],$_SESSION['admin_device']);go('login.php');}} $p=$_GET['p']??'home'; $mine=[$me['id'],(int)$admin];
 if($_SERVER['REQUEST_METHOD']==='POST'){
   check_csrf(); $a=$_POST['a']??''; $id=(int)($_POST['id']??0); $m='Saved.';
   $own=" WHERE id=? AND (owner=? OR CAST(? AS INTEGER)=1)"; $w=[$id,...$mine];
