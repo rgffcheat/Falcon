@@ -64,7 +64,7 @@ $act=array_filter($all,fn($k)=>status($k)==='active');
 $dep=$admin?q("SELECT COALESCE(SUM(deposit),0) FROM users")->fetchColumn():$me['deposit'];
 $users=$admin?q("SELECT * FROM users WHERE role='reseller' ORDER BY username")->fetchAll():[];
 $bal=$admin||$me['unlimited']?'∞':(int)$me['credits'];
-$menu=['home'=>['home','Dashboard'],'gen'=>['key','Generate key'],'history'=>['clock','Key history'],'reset'=>['key','Key reset']];
+$menu=['home'=>['home','Dashboard'],'gen'=>['key','Generate key'],'history'=>['clock','Key history']];
 if($admin) $menu+=['products'=>['coin','Days & prices'],'search'=>['key','Key search'],'resellers'=>['user','My resellers']];
 $menu+=['api'=>['code','API & docs'],'settings'=>['user','Settings']];
 function reseller_box($u){ $s=$u['state']; ?>
@@ -83,7 +83,7 @@ page_head('Falcon Cheats'); ?>
 <?php if(!empty($_SESSION['msg'])):?><div class="msg"><?= e($_SESSION['msg']);unset($_SESSION['msg']) ?></div><?php endif ?>
 <?php if($p==='gen'): $new=$_SESSION['new']??[]; unset($_SESSION['new']); ?>
 <?php if($new):?><section class="card"><h2><?= count($new) ?> new keys</h2><textarea id="made" rows="8" readonly><?= e(implode("\n",$new)) ?></textarea><button onclick="copy(made.value,this)">Copy all</button></section><?php endif ?>
-<form class="card genform" method="post"><h2>Key generator</h2><?php hid() ?><label>Choose days</label><select name="plan" required><?php foreach(catalog() as $pr) foreach($pr['plans'] as $pl) echo '<option value="'.$pl['plan_id'].'">'.e($pr['name']).', '.$pl['days'].' days, '.$pl['credits'].' credits</option>'; ?></select>
+<form class="card genform" method="post"><h2>Key generator</h2><?php hid() ?><label>Choose days</label><select name="plan" required><?php foreach(catalog() as $pr) foreach($pr['plans'] as $pl) echo '<option value="'.$pl['plan_id'].'">'.$pl['days'].' days, '.$pl['credits'].' credits</option>'; ?></select>
 <label>How many keys</label><input name="count" type="number" min="1" max="500" value="1">
 <label>Enter your username</label><input name="name" placeholder="Empty = random number">
 <label>Enter your password</label><input name="pw" placeholder="Empty = random number">
@@ -93,8 +93,6 @@ page_head('Falcon Cheats'); ?>
 <?php foreach(q("SELECT * FROM products ORDER BY id LIMIT 1")->fetchAll() as $pr):?><section class="card"><h2><?= e($pr['name']) ?></h2><details><summary>App secret</summary><code style="overflow-wrap:anywhere"><?= e($pr['secret']) ?></code></details>
 <?php foreach(q("SELECT * FROM plans WHERE product=? ORDER BY days",[$pr['id']])->fetchAll() as $pl):?><form class="item" method="post"><?php hid('',$pl['id']) ?><div><?= (int)$pl['days'] ?> days, <?= (int)$pl['price'] ?> credits</div><button name="a" value="delplan">Remove</button></form><?php endforeach ?>
 <form method="post"><?php hid() ?><input type="hidden" name="product" value="<?= $pr['id'] ?>"><div class="two"><input name="days" type="number" min="1" placeholder="Days" required><input name="price" type="number" min="0" placeholder="Credits" required></div><button name="a" value="plan">Save plan</button></form></section><?php endforeach ?>
-<?php elseif($p==='reset'):?>
-<form class="card" method="post"><h2>Reset device</h2><?php hid() ?><input name="code" placeholder="Paste the key" required><button name="a" value="reset">Reset device</button></form>
 <?php elseif($p==='search'&&$admin): $s=trim(explode(':',(string)($_GET['q']??''))[0]); ?>
 <form class="card" method="get"><h2>Key search</h2><input type="hidden" name="p" value="search"><input name="q" value="<?= e($s) ?>" placeholder="Key username or user:pass" required><button>Search</button></form>
 <?php if($s!==''): $f1=q("SELECT * FROM keys WHERE code=?",[$s])->fetch(); if(!$f1) echo '<div class="msg">No key found.</div>'; else { $o=q("SELECT * FROM users WHERE id=?",[$f1['owner']])->fetch(); ?>
@@ -104,12 +102,26 @@ page_head('Falcon Cheats'); ?>
 <form class="card" method="post"><h2>New reseller</h2><?php hid() ?><input name="username" placeholder="Username" required><input name="password" type="password" placeholder="Password (6+)" required><input name="credits" type="number" min="0" placeholder="Starting credit"><button name="a" value="newuser">Add reseller</button></form>
 <?php foreach($users as $u) reseller_box($u); if(!$users){ echo '<p>No resellers yet.</p>'; } ?>
 <?php elseif($p==='api'):?>
-<section class="card"><h2>API</h2><p>POST to api.php with your token.</p><p>action=connect: products, days, credits</p><p>action=create: plan_id, count</p><p>action=reset: username</p><p>action=check: same fields as login, run it every minute</p><p>Your app uses action=login: app_secret, username, password, device</p><details><summary>Show my token</summary><code style="overflow-wrap:anywhere"><?= e($me['token']) ?></code></details></section>
+<section class="card"><h2>Reseller API & Documentation</h2><p>Connect your bot or website using this server URL and your private API token.</p><label>API Server URL</label><input readonly value="<?= e(((!empty($_SERVER['HTTPS'])&&$_SERVER['HTTPS']!=='off')?'https':'http').'://'.($_SERVER['HTTP_HOST']??'YOUR-DOMAIN').rtrim(dirname($_SERVER['SCRIPT_NAME']??'/'),'/').'/api.php') ?>" onclick="this.select()"><details><summary>Show my API token</summary><code style="overflow-wrap:anywhere"><?= e($me['token']) ?></code><p>Keep this token secret. Anyone with it can use your reseller balance.</p></details><h3>1. Connect and get products / plans</h3><pre>POST /api.php
+action=connect
+token=YOUR_API_TOKEN</pre><p>Response contains the Falcon Cheats product, every available plan, plan_id, days and credits. Your integration can show the plans automatically and set its own selling prices.</p><h3>2. Generate key</h3><pre>POST /api.php
+action=create
+token=YOUR_API_TOKEN
+plan_id=PLAN_ID
+count=1</pre><p>Optional: username, password, devices. Credits are deducted by the server according to the selected plan. If balance is insufficient, no key is generated.</p><h3>3. Reset device by username</h3><pre>POST /api.php
+action=reset
+token=YOUR_API_TOKEN
+username=KEY_USERNAME</pre><p>On success, all registered device IDs for that key are removed, allowing a new device to log in.</p><h3>4. App login / session check</h3><pre>POST /api.php
+action=login
+app_secret=PRODUCT_APP_SECRET
+username=KEY_USERNAME
+password=KEY_PASSWORD
+device=UNIQUE_DEVICE_ID</pre><p>The expiry timer starts only after the first successful login. Use action=check with the same fields to verify an existing device session.</p><p>Requests accept standard form data or JSON. Reseller endpoints also accept <code>Authorization: Bearer YOUR_API_TOKEN</code>.</p></section>
 <?php elseif($p==='settings'):?>
 <form class="card" method="post"><h2>Change password</h2><?php hid() ?><input name="old" type="password" placeholder="Old password" required><input name="new" type="password" placeholder="New password (8+)" required><button name="a" value="pass">Change password</button></form>
 <?php elseif($p==='history'):?>
 <section class="card"><input id="find" placeholder="Search key, source, date or status"><div class="wide"><table><tr><th>KEY</th><th>SRC</th><th>CREATED</th><th>EXPIRES</th><th>STATUS</th><th>DEVICES</th><th>ACTIONS</th><th>DAYS</th><th>EDIT</th></tr>
-<?php foreach($all as $k):?><tr class="row"><td><code><?= e($k['code'].($k['pass']?':'.$k['pass']:'')) ?></code></td><td><span class="tag"><?= e($k['source']) ?></span></td><td><?= date('d M Y, h:i A',$k['created']) ?></td><td><?= ($k['expires']?date('d M Y, h:i A',$k['expires']):(int)$k['days'].' days after first login') ?></td><td><?= e(status($k)) ?></td><td><?php $used=(int)q("SELECT COUNT(*) FROM devices WHERE key_id=?",[$k['id']])->fetchColumn(); echo $used.' / '.((int)$k['max_dev']?:'∞'); if($admin):?><form method="post"><?php hid('', $k['id']) ?><input type="number" name="max" min="0" value="<?= (int)$k['max_dev'] ?>"><button name="a" value="setdev">Set</button></form><?php endif ?></td>
+<?php foreach($all as $k):?><tr class="row"><td><code><?= e($k['code'].($k['pass']?':'.$k['pass']:'')) ?></code></td><td><span class="tag"><?= e($k['source']) ?></span></td><td><?= date('d M Y, h:i A',$k['created']) ?></td><td><?= ($k['expires']?date('d M Y, h:i A',$k['expires']):(int)$k['days'].' days after first login') ?></td><td><?= e(status($k)) ?></td><td><?php $deviceRows=q("SELECT device FROM devices WHERE key_id=? ORDER BY at",[$k['id']])->fetchAll(); $used=count($deviceRows); echo $used.' / '.((int)$k['max_dev']?:'∞'); foreach($deviceRows as $dr) echo '<div><code>'.e($dr['device']).'</code></div>'; if(!$used) echo '<small>No device logged in</small>'; if($admin):?><form method="post"><?php hid('', $k['id']) ?><input type="number" name="max" min="0" value="<?= (int)$k['max_dev'] ?>"><button name="a" value="setdev">Set</button></form><?php endif ?></td>
 <td><form method="post"><?php hid('', $k['id']) ?><button type="button" onclick="copy('<?= e($k['code'].($k['pass']?':'.$k['pass']:'')) ?>',this)">Copy</button><button name="a" value="reset">Reset</button><button name="a" value="stop"><?= $k['state']==='stopped'?'Start':'Stop' ?></button><button name="a" value="ban"><?= $k['state']==='banned'?'Unban':'Ban' ?></button></form></td>
 <td><form method="post"><?php hid('', $k['id']) ?><input type="number" name="days" value="1" min="1" max="365"><?php if($admin):?><button name="a" value="plus">+ Add</button><?php endif ?><button name="a" value="minus">− Cut</button></form></td>
 <td><form method="post"><?php hid('', $k['id']) ?><input name="code" value="<?= e($k['code']) ?>"><input name="note" value="<?= e($k['note']) ?>" placeholder="Note"><button name="a" value="edit">Save</button></form></td></tr><?php endforeach ?></table></div>

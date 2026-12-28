@@ -1,43 +1,74 @@
 <?php
 require 'config.php';
-header('Content-Type: application/json');
-function out($ok,$x=[]){echo json_encode(['ok'=>$ok]+$x);exit;}
-function in($n){return is_string($_POST[$n]??null)?trim($_POST[$n]):'';}
-$a=in('action');
-if($a==='login'||$a==='check'){ // used by your app or file
-  $pr=q("SELECT * FROM products WHERE secret=? AND active=1",[in('app_secret')])->fetch(); if(!$pr) out(false,['error'=>'unknown app']);
-  $k=q("SELECT * FROM keys WHERE code=? AND product=?",[in('username'),$pr['id']])->fetch(); $d=in('device');
-  if(!$k||$d==='') out(false,['error'=>'wrong login']);
-  if($k['locked']>time()) out(false,['error'=>'locked, try later']);
-  if(!hash_equals((string)$k['pass'],in('password'))){
-    $f=$k['fails']+1; q("UPDATE keys SET fails=?,locked=? WHERE id=?",[$f%5,$f>=5?time()+900:0,$k['id']]); out(false,['error'=>'wrong login']);
+header('Content-Type: application/json; charset=utf-8');
+header('Access-Control-Allow-Origin: *');
+header('Access-Control-Allow-Methods: POST, OPTIONS');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, X-API-Token');
+if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { http_response_code(204); exit; }
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') { http_response_code(405); echo json_encode(['ok'=>false,'error'=>'Use POST']); exit; }
+$raw=file_get_contents('php://input');
+$json=json_decode($raw,true);
+$input=is_array($json)?$json:$_POST;
+// Also accept a Bearer token so integrations can keep credentials in headers.
+$auth=$_SERVER['HTTP_AUTHORIZATION']??'';
+if (preg_match('/^Bearer\s+(.+)$/i',$auth,$m)) $input['token']=$input['token']??trim($m[1]);
+$input['token']=$input['token']??($_SERVER['HTTP_X_API_TOKEN']??'');
+function val($n,$default=''){global $input;return is_scalar($input[$n]??null)?trim((string)$input[$n]):$default;}
+function out($ok,$x=[],$code=200){http_response_code($code);echo json_encode(['ok'=>$ok]+$x,JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE);exit;}
+$a=val('action');
+
+// App authentication: timer starts atomically on the first successful device login.
+if($a==='login'||$a==='check'){
+  $pr=q("SELECT * FROM products WHERE secret=? AND active=1",[val('app_secret')])->fetch();
+  if(!$pr) out(false,['error'=>'unknown app'],401);
+  $k=q("SELECT * FROM keys WHERE code=? AND product=?",[val('username'),$pr['id']])->fetch();
+  $d=val('device');
+  if(!$k||$d==='') out(false,['error'=>'wrong login'],401);
+  if($k['locked']>time()) out(false,['error'=>'locked, try later'],429);
+  if(!hash_equals((string)$k['pass'],val('password'))){
+    $f=(int)$k['fails']+1; q("UPDATE keys SET fails=?,locked=? WHERE id=?",[$f%5,$f>=5?time()+900:0,$k['id']]); out(false,['error'=>'wrong login'],401);
   }
-  if(!in_array(status($k),['active','unused'])) out(false,['error'=>status($k)]);
+  if(!in_array(status($k),['active','unused'],true)) out(false,['error'=>status($k)],403);
   $has=(bool)q("SELECT 1 FROM devices WHERE key_id=? AND device=?",[$k['id'],$d])->fetchColumn();
   if(!$has){
-    // check never adds a device, so a reset really logs the app out
-    if($a==='check') out(false,['error'=>'logged out']);
-    $max=(int)$k['max_dev'];
+    if($a==='check') out(false,['error'=>'logged out'],403);
     $db->exec('BEGIN IMMEDIATE');
-    $used=(int)q("SELECT COUNT(*) FROM devices WHERE key_id=?",[$k['id']])->fetchColumn();
-    if($max>0 && $used>=$max){$db->exec('ROLLBACK'); out(false,['error'=>'max device reached']);}
-    q("INSERT OR IGNORE INTO devices VALUES(?,?,?)",[$k['id'],$d,time()]);
-    $db->exec('COMMIT');
+    try {
+      $used=(int)q("SELECT COUNT(*) FROM devices WHERE key_id=?",[$k['id']])->fetchColumn();
+      $max=(int)$k['max_dev'];
+      if($max>0&&$used>=$max){$db->rollBack();out(false,['error'=>'max device reached'],403);}
+      q("INSERT OR IGNORE INTO devices(key_id,device,at) VALUES(?,?,?)",[$k['id'],$d,time()]);
+      // Only the first successful login sets expires. Generated keys remain unused indefinitely.
+      q("UPDATE keys SET expires=?+days*86400 WHERE id=? AND expires=0",[time(),$k['id']]);
+      $db->commit();
+    } catch(Throwable $e) { if($db->inTransaction())$db->rollBack(); out(false,['error'=>'login could not be completed'],500); }
   }
-  // time starts at the first login
-  q("UPDATE keys SET expires=?+days*86400 WHERE id=? AND expires=0",[time(),$k['id']]);
   $k=q("SELECT * FROM keys WHERE id=?",[$k['id']])->fetch();
   q("UPDATE keys SET fails=0 WHERE id=?",[$k['id']]);
-  out(true,['product'=>$pr['name'],'expires'=>date('c',$k['expires'])]);
+  out(true,['product'=>$pr['name'],'device_id'=>$d,'activated_at'=>date('c',$k['expires']-(int)$k['days']*86400),'expires'=>date('c',$k['expires'])]);
 }
-// reseller bot or website
-$u=q("SELECT * FROM users WHERE token=? AND active=1 AND state='ok'",[in('token')])->fetch(); if(!$u||in('token')==='') out(false,['error'=>'bad token']);
+
+// Reseller API authentication.
+$token=val('token');
+$u=q("SELECT * FROM users WHERE token=? AND active=1 AND state='ok'",[$token])->fetch();
+if(!$u||$token==='') out(false,['error'=>'bad token'],401);
 if($a==='connect') out(true,['message'=>'Connected','user'=>$u['username'],'credits'=>($u['role']==='admin'||$u['unlimited'])?'unlimited':(int)$u['credits'],'products'=>catalog()]);
-if($a==='create'){$r=make_keys($u,in('plan_id'),in('count')?:1,'API',in('username'),in('password'),in('devices')===''?1:in('devices')); isset($r['error'])?out(false,$r):out(true,$r);}
-if($a==='reset'){
-  $k=q("SELECT id FROM keys WHERE code=? AND (owner=? OR CAST(? AS INTEGER)=1)",[in('username'),$u['id'],(int)($u['role']==='admin')])->fetch();
-  if($k) q("DELETE FROM devices WHERE key_id=?",[$k['id']]);
-  $n=$k?1:0;
-  out($n>0,$n?['message'=>'Device reset']:['error'=>'key not found']);
+if($a==='create'){
+  $count=val('count','1'); $devices=val('devices','1');
+  if(!ctype_digit($count)||!ctype_digit($devices)) out(false,['error'=>'count and devices must be whole numbers'],422);
+  $r=make_keys($u,val('plan_id'),$count,'API',val('username'),val('password'),$devices);
+  if(isset($r['error'])) out(false,$r,422);
+  $fresh=q("SELECT credits,unlimited FROM users WHERE id=?",[$u['id']])->fetch();
+  out(true,$r+['remaining_credits'=>($u['role']==='admin'||$fresh['unlimited'])?'unlimited':(int)$fresh['credits']]);
 }
-out(false,['error'=>'unknown action']);
+if($a==='reset'){
+  $username=val('username');
+  if($username==='') out(false,['error'=>'username is required'],422);
+  $k=q("SELECT id,code FROM keys WHERE code=? AND (owner=? OR ?='admin')",[$username,$u['id'],$u['role']])->fetch();
+  if(!$k) out(false,['error'=>'key not found'],404);
+  $db->beginTransaction();
+  try{$n=q("DELETE FROM devices WHERE key_id=?",[$k['id']])->rowCount();$db->commit();}
+  catch(Throwable $e){if($db->inTransaction())$db->rollBack();out(false,['error'=>'reset failed'],500);}
+  out(true,['message'=>'Device reset successful','username'=>$k['code'],'removed_devices'=>$n,'device_id'=>null]);
+}
+out(false,['error'=>'unknown action'],404);

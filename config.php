@@ -1,5 +1,5 @@
 <?php
-date_default_timezone_set('Asia/Dhaka');
+date_default_timezone_set('Asia/Kolkata');
 header('X-Frame-Options: DENY'); header('X-Content-Type-Options: nosniff'); header('Referrer-Policy: same-origin');
 // Railway ends HTTPS at its proxy
 $railway=getenv('RAILWAY_ENVIRONMENT')!==false;
