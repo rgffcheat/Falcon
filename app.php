@@ -91,7 +91,7 @@ page_head('Falcon Cheats'); ?>
 <?php if($o&&$o['role']==='reseller') reseller_box($o); } endif ?>
 <?php elseif($p==='resellers'&&$admin):?>
 <form class="card" method="post"><h2>New reseller</h2><?php hid() ?><input name="username" placeholder="Username" required><input name="password" type="password" placeholder="Password (8+)" required><button name="a" value="newuser">Add reseller</button></form>
-<?php foreach($users as $u) reseller_box($u); if(!$users) echo '<p>No resellers yet.</p>' ?>
+<?php foreach($users as $u) reseller_box($u); if(!$users){ echo '<p>No resellers yet.</p>'; } ?>
 <?php elseif($p==='api'):?>
 <section class="card"><h2>API</h2><p>POST to api.php with your token.</p><p>action=connect: products, days, credits</p><p>action=create: plan_id, count</p><p>action=reset: username</p><p>Your app uses action=login: app_secret, username, password, device</p><details><summary>Show my token</summary><code style="overflow-wrap:anywhere"><?= e($me['token']) ?></code></details></section>
 <?php elseif($p==='settings'):?>
