@@ -71,4 +71,14 @@ if($a==='reset'){
   catch(Throwable $e){if($db->inTransaction())$db->rollBack();out(false,['error'=>'reset failed'],500);}
   out(true,['message'=>'Device reset successful','username'=>$k['code'],'removed_devices'=>$n,'device_id'=>null]);
 }
+if($a==='stop'){
+  $username=val('username');
+  if($username==='') out(false,['error'=>'username is required'],422);
+  $k=q("SELECT id,code,state FROM keys WHERE code=? AND (owner=? OR ?='admin')",[$username,$u['id'],$u['role']])->fetch();
+  if(!$k) out(false,['error'=>'key not found'],404);
+  if(!in_array($k['state'],['ok','stopped'],true)) out(false,['error'=>'banned or restricted keys cannot be toggled'],403);
+  $next=$k['state']==='stopped'?'ok':'stopped';
+  q("UPDATE keys SET state=? WHERE id=?",[$next,$k['id']]);
+  out(true,['message'=>$next==='stopped'?'Key stopped':'Key started','username'=>$k['code'],'status'=>$next]);
+}
 out(false,['error'=>'unknown action'],404);
