@@ -8,15 +8,19 @@ if($railway && !empty($_SERVER['HTTP_X_REAL_IP'])) $_SERVER['REMOTE_ADDR']=$_SER
 session_set_cookie_params(['httponly'=>true,'samesite'=>'Strict','secure'=>!empty($_SERVER['HTTPS'])]);
 session_start();
 if(!is_dir(__DIR__.'/data')) mkdir(__DIR__.'/data',0700);
-$db=new PDO('sqlite:'.__DIR__.'/data/panel2.sqlite');
+define('DB_FILE',__DIR__.'/data/panel2.sqlite');
+$db=new PDO('sqlite:'.DB_FILE);
 $db->setAttribute(PDO::ATTR_ERRMODE,PDO::ERRMODE_EXCEPTION); $db->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE,PDO::FETCH_ASSOC);
 $db->exec("PRAGMA busy_timeout=3000");
 $db->exec("CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,username TEXT UNIQUE,password TEXT,role TEXT,credits INTEGER DEFAULT 0,token TEXT,active INTEGER DEFAULT 1,fails INTEGER DEFAULT 0,locked INTEGER DEFAULT 0)");
 $db->exec("CREATE TABLE IF NOT EXISTS keys(id INTEGER PRIMARY KEY,code TEXT UNIQUE,owner INTEGER,source TEXT,created INTEGER,expires INTEGER,state TEXT DEFAULT 'ok',device TEXT)");
 $db->exec("CREATE TABLE IF NOT EXISTS hits(ip TEXT,t INTEGER)");
-foreach(['users ADD deposit INTEGER DEFAULT 0','keys ADD note TEXT','keys ADD pass TEXT','keys ADD product INTEGER','keys ADD days INTEGER DEFAULT 0','keys ADD fails INTEGER DEFAULT 0','keys ADD locked INTEGER DEFAULT 0','users ADD unlimited INTEGER DEFAULT 0',"users ADD state TEXT DEFAULT 'ok'",'users ADD held_at INTEGER DEFAULT 0'] as $c){try{$db->exec("ALTER TABLE $c");}catch(PDOException $x){}}
+foreach(['users ADD deposit INTEGER DEFAULT 0','keys ADD note TEXT','keys ADD pass TEXT','keys ADD product INTEGER','keys ADD days INTEGER DEFAULT 0','keys ADD fails INTEGER DEFAULT 0','keys ADD locked INTEGER DEFAULT 0','users ADD unlimited INTEGER DEFAULT 0',"users ADD state TEXT DEFAULT 'ok'",'users ADD held_at INTEGER DEFAULT 0','keys ADD max_dev INTEGER DEFAULT 1'] as $c){try{$db->exec("ALTER TABLE $c");}catch(PDOException $x){}}
 $db->exec("CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY,name TEXT UNIQUE,secret TEXT,active INTEGER DEFAULT 1)");
 $db->exec("CREATE TABLE IF NOT EXISTS plans(id INTEGER PRIMARY KEY,product INTEGER,days INTEGER,price INTEGER,UNIQUE(product,days))");
+$db->exec("CREATE TABLE IF NOT EXISTS devices(key_id INTEGER,device TEXT,at INTEGER,UNIQUE(key_id,device))");
+$db->exec("INSERT OR IGNORE INTO devices SELECT id,device,created FROM keys WHERE device IS NOT NULL");
+$db->exec("UPDATE keys SET device=NULL WHERE device IS NOT NULL");
 // one product only
 if(!q("SELECT COUNT(*) FROM products")->fetchColumn()) q("INSERT OR IGNORE INTO products(name,secret) VALUES('Falcon Cheats',?)",[bin2hex(random_bytes(16))]);
 // first admin (change the password in Settings after the first login)
@@ -39,7 +43,7 @@ function status($k){
   if($k['state']!=='ok') return $k['state'];
   $frozen=$u['state']!=='ok';
   if($k['expires'] && $k['expires']<($frozen?$u['held_at']:time())) return 'expired';
-  return $frozen?'hold':($k['expires']?'active':'unused');
+  return $frozen?($u['state']==='ban'?'banned':'hold'):($k['expires']?'active':'unused');
 }
 // hold or ban freezes every key timer of a reseller; releasing gives the time back
 function set_state($id,$new){

@@ -28,3 +28,11 @@ code{color:var(--y)}.item button,td button{margin:0;padding:6px 9px;font-size:14
 th{color:var(--g);font-family:var(--h);letter-spacing:.15em}td:first-child,th:first-child{position:sticky;left:0;background:var(--card)}
 .tag{border:1px solid var(--line);background:#c5ff3c18;color:var(--y);padding:2px 8px;font-size:13px}td form{display:flex;gap:5px}td input{margin:0;padding:5px;width:130px}td input[type=number]{width:64px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@property --a{syntax:'<angle>';initial-value:0deg;inherits:false}
+@keyframes run{to{--a:360deg}}
+button,.go{border:2px solid transparent;background:linear-gradient(var(--y),var(--y)) padding-box,conic-gradient(from var(--a),#2b4a24 0 65%,#c5ff3c 80%,#fff 88%,#2b4a24) border-box;animation:run 2.5s linear infinite}
+header button,aside form button{color:var(--y);background:linear-gradient(#17210f,#17210f) padding-box,conic-gradient(from var(--a),#2b4a24 0 65%,#c5ff3c 85%,#2b4a24) border-box}
+.card{border:2px solid transparent;background:linear-gradient(var(--card),var(--card)) padding-box,conic-gradient(from var(--a),#2b4a24 0 75%,#c5ff3c 88%,#2b4a24) border-box;animation:run 5s linear infinite}
+label{display:block;margin-top:16px;color:var(--y);font:700 17px var(--h);letter-spacing:.06em;text-transform:uppercase}
+.genform input,.genform select{padding:16px;font-size:17px}.genform button{display:block;width:100%;padding:18px;font-size:24px;margin-top:22px}
+@media(prefers-reduced-motion:reduce){button,.go,.card{animation:none}}
